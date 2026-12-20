@@ -1,0 +1,7 @@
+pymupdf
+langchain-text-splitters
+chromadb
+requests
+streamlit
+python-dotenv
+groq
