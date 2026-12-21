@@ -5,3 +5,7 @@ requests
 streamlit
 python-dotenv
 groq
+langchain
+langgraph
+langchain-google-genai
+ddgs
