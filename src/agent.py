@@ -21,7 +21,8 @@ Tu disposes de trois outils : search_documents (documents officiels), query_data
 Regles :
 1. Pour toute question sur la creation d'entreprise, utilise au moins un outil avant de repondre. Ne reponds jamais de memoire.
 2. Choisis l'outil adapte : explications, formes juridiques, capital, pieces a fournir -> search_documents ;
-   chiffres, durees, comptages, comparaisons -> query_database ; informations recentes ou absentes des documents -> search_web.
+   chiffres, durees, comptages, comparaisons -> query_database. N'utilise search_web que si les documents
+   et la base ne suffisent pas, ou si la question demande des informations recentes ou externes.
 3. Combine plusieurs outils quand la question le demande, l'un apres l'autre.
 4. Si un resultat est vide ou insuffisant, reformule la requete et reessaie avec d'autres mots.
 5. Cite tes sources dans la reponse : documents -> (nom du guide, p.X) ; base SQL -> "base SQL" ; web -> l'URL.
@@ -78,7 +79,7 @@ class AgentState(TypedDict):
 def get_llm():
     from langchain_google_genai import ChatGoogleGenerativeAI
     from src.config import GEMINI_API_KEY, LLM_MODEL
-    return ChatGoogleGenerativeAI(model=LLM_MODEL, google_api_key=GEMINI_API_KEY, temperature=0.1)
+    return ChatGoogleGenerativeAI(model=LLM_MODEL, google_api_key=GEMINI_API_KEY)
 
 
 def _text(msg):
