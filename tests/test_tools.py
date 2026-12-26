@@ -63,6 +63,34 @@ def test_web_repli_vers_ddgs_si_gemini_echoue():
     assert r["ok"] and r["provider"] == "ddgs"
 
 
+def test_web_urls_relatives_ecartees():
+    faux = lambda q, n: [{"title": "Redirection", "href": "/go/v1/AbCdEf", "body": "x"},
+                         {"title": "APII", "href": "https://tunisieindustrie.nat.tn", "body": "y"}]
+    r = search_web("q", provider="ddgs", searcher=faux)
+    assert [x["url"] for x in r["results"]] == ["https://tunisieindustrie.nat.tn"]
+
+
+def test_web_bruit_ecarte():
+    faux = lambda q, n: [{"title": "Letter to Jensen Huang - banking.senate.gov", "href": "https://senate.gov/x", "body": "NVIDIA 2026"},
+                         {"title": "Past rates: 2026 VA pension rates", "href": "https://va.gov/y", "body": "veterans"},
+                         {"title": "SA | Societe Anonyme Tunisie - Proservy", "href": "https://proservy.com/sa", "body": "capital minimum"}]
+    r = search_web("capital minimum societe anonyme tunisie 2024 OR 2025 OR 2026", provider="ddgs", searcher=faux)
+    assert [x["url"] for x in r["results"]] == ["https://proservy.com/sa"]
+
+
+def test_nouvelle_tentative_apres_429():
+    from src.net import post_with_retry
+    import src.net as N
+    N.time.sleep = lambda s: None                         # pas d'attente reelle dans les tests
+    class R:
+        def __init__(self, code): self.status_code = code
+    reponses = iter([R(429), R(429), R(200)])
+    r = post_with_retry("http://x", post=lambda url, **kw: next(reponses))
+    assert r.status_code == 200
+    reponses = iter([R(429)] * 5)
+    assert post_with_retry("http://x", retries=1, post=lambda url, **kw: next(reponses)).status_code == 429
+
+
 def test_sql_via_outil():
     r = query_database("duree Idaraty", llm=lambda p: "SELECT duree_totale_jours FROM procedures WHERE id = 1")
     assert r["ok"] and r["rows"] == [(23,)]

@@ -1,7 +1,9 @@
-"""Etapes 7 et 8 - Context augmentation (prompt) et generation de la reponse avec sources."""
+"""Etapes 7 et 8 du RAG simple - prompt et generation avec sources (reutilise aussi par l'outil SQL)."""
 import re
 import requests
 from src.config import (OLLAMA_URL, LLM_PROVIDER, LLM_MODEL, GROQ_API_KEY, GEMINI_API_KEY, MIN_SCORE, OLLAMA_OPTIONS)
+from src import usage
+from src.net import post_with_retry
 
 NO_INFO_TOKEN = "INFORMATION_INSUFFISANTE"
 NO_INFO_MESSAGE = ("Information insuffisante : les documents du corpus ne permettent pas de "
@@ -13,12 +15,12 @@ Regles :
 - Ne commence jamais par "Selon [S1]" : place la reference [S1], [S2]... entre crochets a la fin de la phrase concernee.
 - N'ajoute aucun detail absent des extraits (pas de nom developpe d'un sigle, pas de chiffre invente).
 - Si un extrait liste plusieurs lieux, organismes ou options, cite-les TOUS : ne choisis jamais l'un d'eux a la place de l'utilisateur.
+- Quand la question donne un chiffre et qu'un extrait fixe des seuils, compare-les soigneusement (inferieur ou superieur) avant de conclure.
+- Ne cite jamais le nom du document ni la page dans la phrase : utilise seulement [S1], [S2]...
 - Pour une procedure, recopie les etapes dans l'ordre du texte (avant, pendant, apres la constitution), sans ajouter d'etape qui ne figure pas dans les extraits.
 - Prefere l'extrait le plus recent quand plusieurs documents decrivent la meme procedure, et signale une difference seulement si deux extraits se contredisent sur le meme point.
 - Si les extraits ne contiennent pas l'information, reponds exactement : {no_info}
 N'utilise jamais tes connaissances generales.
-- Quand la question donne un chiffre et qu'un extrait fixe des seuils, compare-les soigneusement (inferieur ou superieur) avant de conclure.
-- Ne cite jamais le nom du document ni la page dans la phrase : utilise seulement [S1], [S2]...
 
 EXTRAITS :
 {context}
@@ -37,21 +39,21 @@ def build_prompt(question, hits):
 
 
 def call_llm(prompt):
-    """Appelle le LLM choisi (Ollama local, Groq ou Gemini) avec une temperature basse."""
+    """Appelle le LLM choisi (Ollama local, Groq ou Gemini). Les appels et tokens Gemini sont comptes."""
     messages = [{"role": "user", "content": prompt}]
 
     if LLM_PROVIDER == "gemini":
-        r = requests.post(
+        r = post_with_retry(
             f"https://generativelanguage.googleapis.com/v1beta/models/{LLM_MODEL}:generateContent",
             headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-            json={"contents": [{"parts": [{"text": prompt}]}],
-                  "generationConfig": {"temperature": 0.1}}, timeout=180)
+            json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=180)
         r.raise_for_status()
         data = r.json()
+        meta = data.get("usageMetadata", {})
+        usage.record(1, meta.get("promptTokenCount", 0), meta.get("candidatesTokenCount", 0))
         cand = data["candidates"][0]
         parts = cand.get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
-        print("Gemini finishReason :", cand.get("finishReason"), "| parties :", len(parts))
         if not text:
             raise RuntimeError(f"Reponse Gemini vide : {cand.get('finishReason')}")
         return text
@@ -60,13 +62,17 @@ def call_llm(prompt):
         from groq import Groq
         r = Groq(api_key=GROQ_API_KEY).chat.completions.create(
             model=LLM_MODEL, messages=messages, temperature=0.1)
+        u = getattr(r, "usage", None)
+        usage.record(1, getattr(u, "prompt_tokens", 0), getattr(u, "completion_tokens", 0))
         return r.choices[0].message.content.strip()
 
     r = requests.post(f"{OLLAMA_URL}/api/chat",
                       json={"model": LLM_MODEL, "messages": messages, "stream": False,
                             "options": {"temperature": 0.1, **OLLAMA_OPTIONS}}, timeout=600)
     r.raise_for_status()
-    return r.json()["message"]["content"].strip()
+    d = r.json()
+    usage.record(1, d.get("prompt_eval_count", 0), d.get("eval_count", 0))
+    return d["message"]["content"].strip()
 
 
 def normalize_answer(raw):
